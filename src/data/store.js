@@ -24,6 +24,7 @@ class InMemoryStore {
             runnerUp: null,
             topScorer: null,
             entryFee: 10,
+            phaseBonus: 2, // Bônus por passar de fase
             authCode: '1234' // Código para iniciar torneio
         };
     }
@@ -69,7 +70,7 @@ class InMemoryStore {
             player.goals += goals;
             if (won) {
                 player.wins += 1;
-                player.earnings += 2; // R$ 2 por confronto vencido
+                player.earnings += this.tournament.phaseBonus; // Bônus configurável por confronto vencido
             }
         }
     }

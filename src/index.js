@@ -42,8 +42,8 @@ app.get('/api/tournament/status', (req, res) => {
 // Iniciar torneio (com código)
 app.post('/api/tournament/start', (req, res) => {
     try {
-        const { authCode } = req.body;
-        const result = tournamentService.startTournament(authCode);
+        const { authCode, entryFee, phaseBonus } = req.body;
+        const result = tournamentService.startTournament(authCode, entryFee, phaseBonus);
         res.json(result);
     } catch (error) {
         res.status(400).json({ error: error.message });

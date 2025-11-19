@@ -11,7 +11,7 @@ class TournamentService {
     }
 
     // Sortear chaveamento com sistema de PRÉ-RODADA
-    startTournament(authCode) {
+    startTournament(authCode, entryFee, phaseBonus) {
         if (authCode !== store.tournament.authCode) {
             throw new Error('Código de autorização inválido');
         }
@@ -20,6 +20,14 @@ class TournamentService {
         
         if (confirmedPlayers.length < 2) {
             throw new Error('Número insuficiente de jogadores confirmados');
+        }
+
+        // Configurar valores se fornecidos
+        if (entryFee !== undefined && entryFee > 0) {
+            store.tournament.entryFee = entryFee;
+        }
+        if (phaseBonus !== undefined && phaseBonus >= 0) {
+            store.tournament.phaseBonus = phaseBonus;
         }
 
         // Resetar estatísticas
@@ -243,9 +251,16 @@ class TournamentService {
             store.tournament.status = 'finished';
 
             // Calcular premiações finais
-            const totalPrize = store.getConfirmedPlayers().length * store.tournament.entryFee;
-            const championPrize = totalPrize * 0.7;
-            const runnerUpPrize = totalPrize * 0.3;
+            const confirmedPlayers = store.getConfirmedPlayers();
+            const totalArrecadado = confirmedPlayers.length * store.tournament.entryFee;
+            
+            // Calcular total de bônus já pagos durante o torneio
+            const totalBonusPagos = confirmedPlayers.reduce((sum, p) => sum + p.earnings, 0);
+            
+            // Descontar os bônus do total arrecadado antes de dividir
+            const totalParaDividir = totalArrecadado - totalBonusPagos;
+            const championPrize = totalParaDividir * 0.7;
+            const runnerUpPrize = totalParaDividir * 0.3;
 
             const championPlayer = store.players.find(p => p.id === store.tournament.champion.id);
             const runnerUpPlayer = store.players.find(p => p.id === store.tournament.runnerUp.id);
