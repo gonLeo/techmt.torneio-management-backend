@@ -139,9 +139,11 @@ class TournamentService {
             match.goalsP2Ida = parseInt(goalsP2);
             match.idaCompleted = true;
 
-            // Atualizar gols dos jogadores
-            store.updatePlayerStats(match.player1.id, match.goalsP1Ida, false);
-            store.updatePlayerStats(match.player2.id, match.goalsP2Ida, false);
+            // Atualizar gols dos jogadores (não conta na pré-rodada)
+            if (!match.isPreliminary) {
+                store.updatePlayerStats(match.player1.id, match.goalsP1Ida, false);
+                store.updatePlayerStats(match.player2.id, match.goalsP2Ida, false);
+            }
         } else if (leg === 'volta') {
             if (!match.idaCompleted) {
                 throw new Error('Jogo de ida ainda não foi registrado');
@@ -153,19 +155,23 @@ class TournamentService {
             match.goalsP2Volta = parseInt(goalsP2);
             match.voltaCompleted = true;
 
-            // Atualizar gols dos jogadores
-            store.updatePlayerStats(match.player1.id, match.goalsP1Volta, false);
-            store.updatePlayerStats(match.player2.id, match.goalsP2Volta, false);
+            // Atualizar gols dos jogadores (não conta na pré-rodada)
+            if (!match.isPreliminary) {
+                store.updatePlayerStats(match.player1.id, match.goalsP1Volta, false);
+                store.updatePlayerStats(match.player2.id, match.goalsP2Volta, false);
+            }
         } else if (leg === 'final') {
-            // Final é jogo único
+            // Final é jogo único (ou pré-rodada)
             match.goalsP1Ida = parseInt(goalsP1);
             match.goalsP2Ida = parseInt(goalsP2);
             match.idaCompleted = true;
             match.voltaCompleted = true;
 
-            // Atualizar gols dos jogadores
-            store.updatePlayerStats(match.player1.id, match.goalsP1Ida, false);
-            store.updatePlayerStats(match.player2.id, match.goalsP2Ida, false);
+            // Atualizar gols dos jogadores (não conta na pré-rodada)
+            if (!match.isPreliminary) {
+                store.updatePlayerStats(match.player1.id, match.goalsP1Ida, false);
+                store.updatePlayerStats(match.player2.id, match.goalsP2Ida, false);
+            }
         }
 
         // Verificar se confronto está completo
@@ -195,8 +201,8 @@ class TournamentService {
     determineWinner(match) {
         let totalP1, totalP2;
 
-        if (match.isFinal) {
-            // Final: jogo único
+        if (match.isFinal || match.isPreliminary) {
+            // Final e Pré-rodada: jogo único
             totalP1 = match.goalsP1Ida;
             totalP2 = match.goalsP2Ida;
         } else {
@@ -208,12 +214,18 @@ class TournamentService {
         if (totalP1 > totalP2) {
             match.winner = match.player1;
             match.decidedByPenalties = false;
-            store.updatePlayerStats(match.player1.id, 0, true);
+            // Vitória só conta após pré-rodada
+            if (!match.isPreliminary) {
+                store.updatePlayerStats(match.player1.id, 0, true);
+            }
             return true;
         } else if (totalP2 > totalP1) {
             match.winner = match.player2;
             match.decidedByPenalties = false;
-            store.updatePlayerStats(match.player2.id, 0, true);
+            // Vitória só conta após pré-rodada
+            if (!match.isPreliminary) {
+                store.updatePlayerStats(match.player2.id, 0, true);
+            }
             return true;
         } else {
             // Empate - aguarda decisão por pênaltis
@@ -326,7 +338,10 @@ class TournamentService {
         match.decidedByPenalties = true;
         match.completed = true;
 
-        store.updatePlayerStats(winner.id, 0, true);
+        // Vitória só conta após pré-rodada
+        if (!match.isPreliminary) {
+            store.updatePlayerStats(winner.id, 0, true);
+        }
 
         // Se for final, finalizar torneio
         if (match.isFinal) {
