@@ -1,7 +1,16 @@
 const store = require('../data/store');
 
 class TournamentService {
-    // Sortear chaveamento
+    // Função auxiliar: encontrar a maior potência de 2 menor ou igual a N
+    findPowerOf2Below(n) {
+        let power = 1;
+        while (power * 2 <= n) {
+            power *= 2;
+        }
+        return power;
+    }
+
+    // Sortear chaveamento com sistema de PRÉ-RODADA
     startTournament(authCode) {
         if (authCode !== store.tournament.authCode) {
             throw new Error('Código de autorização inválido');
@@ -18,64 +27,79 @@ class TournamentService {
 
         // Sortear jogadores
         const shuffled = [...confirmedPlayers].sort(() => Math.random() - 0.5);
+        const N = shuffled.length;
         
-        // Verificar se precisa de bye
-        let byePlayer = null;
-        let playersForBracket = [...shuffled];
+        // Calcular potência de 2 abaixo de N
+        const P = this.findPowerOf2Below(N);
         
-        if (shuffled.length % 2 !== 0) {
-            byePlayer = shuffled[shuffled.length - 1];
-            playersForBracket = shuffled.slice(0, -1);
-            store.tournament.byePlayer = byePlayer;
-        }
-
-        // Criar confrontos da primeira fase
+        // Calcular quantos jogadores precisam ser eliminados na pré-rodada
+        const PRE_ELIMINACOES = N - P;
+        const PRE_CONFRONTOS = PRE_ELIMINACOES;
+        
         const phases = [];
-        const firstPhase = this.createPhase(playersForBracket, 1);
-        phases.push(firstPhase);
+        let preRoundByePlayers = [];
+        
+        // Se precisa de pré-rodada (número não é potência de 2)
+        if (PRE_CONFRONTOS > 0) {
+            // Sortear jogadores para pré-rodada (2 × PRE_CONFRONTOS jogadores)
+            const preRoundPlayers = shuffled.slice(0, PRE_CONFRONTOS * 2);
+            
+            // Os demais ganham bye da pré-rodada
+            preRoundByePlayers = shuffled.slice(PRE_CONFRONTOS * 2);
+            
+            // Criar fase 0 (pré-rodada)
+            const preRoundPhase = this.createPhase(preRoundPlayers, 0, false, true);
+            preRoundPhase.isPreliminary = true;
+            preRoundPhase.byePlayers = preRoundByePlayers;
+            phases.push(preRoundPhase);
+        } else {
+            // Número já é potência de 2, não precisa de pré-rodada
+            // Criar fase 1 diretamente
+            const firstPhase = this.createPhase(shuffled, 1, false);
+            phases.push(firstPhase);
+        }
 
         store.tournament.phases = phases;
         store.tournament.currentPhase = 0;
         store.tournament.status = 'in-progress';
         store.tournament.champion = null;
         store.tournament.runnerUp = null;
+        store.tournament.byePlayer = null; // Remover lógica antiga de bye
 
         return {
             message: 'Torneio iniciado com sucesso',
-            byePlayer: byePlayer ? byePlayer.name : null,
-            firstPhase: firstPhase
+            totalPlayers: N,
+            targetBracketSize: P,
+            hasPreliminaryRound: PRE_CONFRONTOS > 0,
+            preliminaryMatches: PRE_CONFRONTOS,
+            preliminaryByePlayers: preRoundByePlayers.map(p => p.name),
+            firstPhase: phases[0]
         };
     }
 
-    // Criar fase com confrontos
-    createPhase(players, phaseNumber) {
+    // Criar fase com confrontos (SEM lógica de bye aleatório)
+    createPhase(players, phaseNumber, isFinalOverride = false, isPreliminary = false) {
         const matches = [];
-        const isFinal = players.length === 2;
-        let byePlayer = null;
-        let playersForMatches = [...players];
+        const isFinal = isFinalOverride || players.length === 2;
 
-        // Sortear bye se número ímpar
-        if (players.length % 2 !== 0) {
-            const byeIndex = Math.floor(Math.random() * players.length);
-            byePlayer = players[byeIndex];
-            playersForMatches = players.filter((p, idx) => idx !== byeIndex);
-        }
-
-        for (let i = 0; i < playersForMatches.length; i += 2) {
+        // IMPORTANTE: Não há mais lógica de bye aqui
+        // Todas as fases sempre terão número PAR de jogadores
+        for (let i = 0; i < players.length; i += 2) {
             matches.push({
                 id: `phase${phaseNumber}-match${i / 2 + 1}`,
                 phaseNumber,
-                player1: playersForMatches[i],
-                player2: playersForMatches[i + 1],
+                player1: players[i],
+                player2: players[i + 1],
                 isFinal,
+                isPreliminary,
                 // Ida
                 goalsP1Ida: null,
                 goalsP2Ida: null,
                 idaCompleted: false,
-                // Volta (null se for final)
-                goalsP1Volta: isFinal ? null : null,
-                goalsP2Volta: isFinal ? null : null,
-                voltaCompleted: isFinal ? true : false, // Final não tem volta
+                // Volta (null se for final ou pré-rodada)
+                goalsP1Volta: (isFinal || isPreliminary) ? null : null,
+                goalsP2Volta: (isFinal || isPreliminary) ? null : null,
+                voltaCompleted: (isFinal || isPreliminary) ? true : false,
                 // Pênaltis
                 decidedByPenalties: false,
                 // Resultado
@@ -87,8 +111,10 @@ class TournamentService {
         return {
             phaseNumber,
             isFinal,
+            isPreliminary,
             matches,
-            byePlayer
+            byePlayer: null, // Removido: não há mais bye em fases
+            byePlayers: [] // Para pré-rodada, será preenchido no startTournament
         };
     }
 
@@ -234,19 +260,12 @@ class TournamentService {
             throw new Error('Fase atual ainda não está completa');
         }
         
+        // Coletar vencedores dos confrontos
         const winners = currentPhase.matches.map(m => m.winner).filter(w => w !== null);
 
-        // Adicionar bye da fase atual, se houver
-        if (currentPhase.byePlayer) {
-            winners.push(currentPhase.byePlayer);
-        }
-
-        // Se tinha bye na primeira fase, adicionar também (compatibilidade)
-        if (store.tournament.currentPhase === 0 && store.tournament.byePlayer) {
-            const alreadyAdded = winners.some(w => w.id === store.tournament.byePlayer.id);
-            if (!alreadyAdded) {
-                winners.push(store.tournament.byePlayer);
-            }
+        // Se for pré-rodada, adicionar os jogadores que tiveram bye da pré
+        if (currentPhase.isPreliminary && currentPhase.byePlayers) {
+            winners.push(...currentPhase.byePlayers);
         }
 
         if (winners.length === 1) {
@@ -254,8 +273,10 @@ class TournamentService {
             return { message: 'Torneio finalizado', champion: winners[0] };
         }
 
-        // Criar próxima fase
-        const nextPhaseNumber = currentPhase.phaseNumber + 1;
+        // Determinar número da próxima fase
+        const nextPhaseNumber = currentPhase.isPreliminary ? 1 : currentPhase.phaseNumber + 1;
+        
+        // Criar próxima fase (sempre com número PAR de jogadores)
         const nextPhase = this.createPhase(winners, nextPhaseNumber);
         store.tournament.phases.push(nextPhase);
         store.tournament.currentPhase += 1;
@@ -263,7 +284,8 @@ class TournamentService {
         return { 
             message: 'Avançado para próxima fase', 
             nextPhase: nextPhase,
-            phaseNumber: nextPhaseNumber
+            phaseNumber: nextPhaseNumber,
+            playersCount: winners.length
         };
     }
 
