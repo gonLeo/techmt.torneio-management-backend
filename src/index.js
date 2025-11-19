@@ -1,0 +1,116 @@
+const express = require('express');
+const cors = require('cors');
+const path = require('path');
+
+const store = require('./data/store');
+const tournamentService = require('./services/tournamentService');
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+app.use(cors());
+app.use(express.json());
+app.use(express.static(path.join(__dirname, '../../frontend/build')));
+
+// ============ ROTAS DE JOGADORES ============
+
+// Listar todos os jogadores
+app.get('/api/players', (req, res) => {
+    res.json(store.getPlayers());
+});
+
+// Toggle confirmação de jogador
+app.post('/api/players/:id/toggle', (req, res) => {
+    try {
+        const player = store.togglePlayerConfirmation(parseInt(req.params.id));
+        if (!player) {
+            return res.status(404).json({ error: 'Jogador não encontrado' });
+        }
+        res.json(player);
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+// ============ ROTAS DE TORNEIO ============
+
+// Obter status do torneio
+app.get('/api/tournament/status', (req, res) => {
+    res.json(store.getTournamentStatus());
+});
+
+// Iniciar torneio (com código)
+app.post('/api/tournament/start', (req, res) => {
+    try {
+        const { authCode } = req.body;
+        const result = tournamentService.startTournament(authCode);
+        res.json(result);
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+// Obter todas as fases
+app.get('/api/tournament/phases', (req, res) => {
+    res.json(store.tournament.phases);
+});
+
+// Obter fase atual
+app.get('/api/tournament/current-phase', (req, res) => {
+    const currentPhase = store.tournament.phases[store.tournament.currentPhase];
+    res.json(currentPhase || null);
+});
+
+// Obter próximos jogos
+app.get('/api/tournament/next-matches', (req, res) => {
+    const nextMatches = tournamentService.getNextMatches();
+    res.json(nextMatches);
+});
+
+// Registrar placar
+app.post('/api/tournament/register-score', (req, res) => {
+    try {
+        const { matchId, leg, goalsP1, goalsP2 } = req.body;
+        const match = tournamentService.registerScore(matchId, leg, goalsP1, goalsP2);
+        res.json(match);
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+// Definir vencedor manualmente (em caso de empate)
+app.post('/api/tournament/set-winner', (req, res) => {
+    try {
+        const { matchId, winnerId } = req.body;
+        const match = tournamentService.setWinner(matchId, winnerId);
+        res.json(match);
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+// Obter rankings
+app.get('/api/tournament/rankings', (req, res) => {
+    res.json(store.getRankings());
+});
+
+// Resetar torneio
+app.post('/api/tournament/reset', (req, res) => {
+    try {
+        const { authCode } = req.body;
+        const result = tournamentService.resetTournament(authCode);
+        res.json(result);
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+// Servir frontend em produção
+app.get('*', (req, res) => {
+    res.sendFile(path.join(__dirname, '../../frontend/build', 'index.html'));
+});
+
+app.listen(PORT, () => {
+    console.log(`✅ Servidor rodando na porta ${PORT}`);
+    console.log(`📊 API disponível em http://localhost:${PORT}/api`);
+});
