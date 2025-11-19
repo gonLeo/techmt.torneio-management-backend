@@ -94,6 +94,16 @@ app.get('/api/tournament/rankings', (req, res) => {
     res.json(store.getRankings());
 });
 
+// Avançar para próxima fase
+app.post('/api/tournament/advance-phase', (req, res) => {
+    try {
+        const result = tournamentService.advanceToNextPhase();
+        res.json(result);
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
 // Resetar torneio
 app.post('/api/tournament/reset', (req, res) => {
     try {

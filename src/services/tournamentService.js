@@ -51,13 +51,22 @@ class TournamentService {
     createPhase(players, phaseNumber) {
         const matches = [];
         const isFinal = players.length === 2;
+        let byePlayer = null;
+        let playersForMatches = [...players];
 
-        for (let i = 0; i < players.length; i += 2) {
+        // Sortear bye se número ímpar
+        if (players.length % 2 !== 0) {
+            const byeIndex = Math.floor(Math.random() * players.length);
+            byePlayer = players[byeIndex];
+            playersForMatches = players.filter((p, idx) => idx !== byeIndex);
+        }
+
+        for (let i = 0; i < playersForMatches.length; i += 2) {
             matches.push({
                 id: `phase${phaseNumber}-match${i / 2 + 1}`,
                 phaseNumber,
-                player1: players[i],
-                player2: players[i + 1],
+                player1: playersForMatches[i],
+                player2: playersForMatches[i + 1],
                 isFinal,
                 // Ida
                 goalsP1Ida: null,
@@ -67,6 +76,8 @@ class TournamentService {
                 goalsP1Volta: isFinal ? null : null,
                 goalsP2Volta: isFinal ? null : null,
                 voltaCompleted: isFinal ? true : false, // Final não tem volta
+                // Pênaltis
+                decidedByPenalties: false,
                 // Resultado
                 winner: null,
                 completed: false
@@ -76,7 +87,8 @@ class TournamentService {
         return {
             phaseNumber,
             isFinal,
-            matches
+            matches,
+            byePlayer
         };
     }
 
@@ -132,12 +144,21 @@ class TournamentService {
 
         // Verificar se confronto está completo
         if (match.idaCompleted && match.voltaCompleted) {
-            this.determineWinner(match);
-            match.completed = true;
-
-            // Verificar se fase está completa
-            if (this.isPhaseComplete(currentPhase)) {
-                this.advancePhase();
+            const hasWinner = this.determineWinner(match);
+            
+            // Só marca como completo se tiver vencedor definido
+            if (hasWinner) {
+                match.completed = true;
+                
+                // Se for final, finalizar torneio
+                if (match.isFinal) {
+                    this.finalizeTournament(match);
+                }
+                
+                // Marcar fase como pronta para avançar (mas não avançar automaticamente)
+                if (this.isPhaseComplete(currentPhase)) {
+                    currentPhase.readyToAdvance = true;
+                }
             }
         }
 
@@ -160,16 +181,24 @@ class TournamentService {
 
         if (totalP1 > totalP2) {
             match.winner = match.player1;
+            match.decidedByPenalties = false;
             store.updatePlayerStats(match.player1.id, 0, true);
+            return true;
         } else if (totalP2 > totalP1) {
             match.winner = match.player2;
+            match.decidedByPenalties = false;
             store.updatePlayerStats(match.player2.id, 0, true);
+            return true;
         } else {
-            // Empate - precisa definir vencedor manualmente ou pênaltis
-            match.winner = null; // Será definido posteriormente
+            // Empate - aguarda decisão por pênaltis
+            match.winner = null;
+            match.decidedByPenalties = false;
+            return false; // Não tem vencedor ainda
         }
+    }
 
-        // Se for final, definir campeão e vice
+    // Finalizar torneio quando houver campeão
+    finalizeTournament(match) {
         if (match.isFinal && match.winner) {
             store.tournament.champion = match.winner;
             store.tournament.runnerUp = match.winner.id === match.player1.id ? match.player2 : match.player1;
@@ -197,19 +226,32 @@ class TournamentService {
         return phase.matches.every(m => m.completed);
     }
 
-    // Avançar para próxima fase
-    advancePhase() {
+    // Avançar para próxima fase (chamado manualmente)
+    advanceToNextPhase() {
         const currentPhase = store.tournament.phases[store.tournament.currentPhase];
+        
+        if (!this.isPhaseComplete(currentPhase)) {
+            throw new Error('Fase atual ainda não está completa');
+        }
+        
         const winners = currentPhase.matches.map(m => m.winner).filter(w => w !== null);
 
-        // Se tinha bye, adicionar ele aos vencedores
+        // Adicionar bye da fase atual, se houver
+        if (currentPhase.byePlayer) {
+            winners.push(currentPhase.byePlayer);
+        }
+
+        // Se tinha bye na primeira fase, adicionar também (compatibilidade)
         if (store.tournament.currentPhase === 0 && store.tournament.byePlayer) {
-            winners.push(store.tournament.byePlayer);
+            const alreadyAdded = winners.some(w => w.id === store.tournament.byePlayer.id);
+            if (!alreadyAdded) {
+                winners.push(store.tournament.byePlayer);
+            }
         }
 
         if (winners.length === 1) {
             // Torneio finalizado
-            return;
+            return { message: 'Torneio finalizado', champion: winners[0] };
         }
 
         // Criar próxima fase
@@ -217,6 +259,12 @@ class TournamentService {
         const nextPhase = this.createPhase(winners, nextPhaseNumber);
         store.tournament.phases.push(nextPhase);
         store.tournament.currentPhase += 1;
+        
+        return { 
+            message: 'Avançado para próxima fase', 
+            nextPhase: nextPhase,
+            phaseNumber: nextPhaseNumber
+        };
     }
 
     // Obter próximos jogos a serem disputados
@@ -238,7 +286,7 @@ class TournamentService {
         return pendingVoltas.map(m => ({ ...m, nextLeg: 'volta' }));
     }
 
-    // Definir vencedor manualmente (para casos de empate)
+    // Definir vencedor manualmente (para casos de empate/pênaltis)
     setWinner(matchId, winnerId) {
         const currentPhase = store.tournament.phases[store.tournament.currentPhase];
         const match = currentPhase.matches.find(m => m.id === matchId);
@@ -253,13 +301,19 @@ class TournamentService {
 
         const winner = winnerId === match.player1.id ? match.player1 : match.player2;
         match.winner = winner;
+        match.decidedByPenalties = true;
         match.completed = true;
 
         store.updatePlayerStats(winner.id, 0, true);
 
-        // Verificar se fase está completa
+        // Se for final, finalizar torneio
+        if (match.isFinal) {
+            this.finalizeTournament(match);
+        }
+
+        // Marcar fase como pronta para avançar (mas não avançar automaticamente)
         if (this.isPhaseComplete(currentPhase)) {
-            this.advancePhase();
+            currentPhase.readyToAdvance = true;
         }
 
         return match;
