@@ -22,6 +22,20 @@ app.get('/api/players', (req, res) => {
     res.json(store.getPlayers());
 });
 
+// Criar novo jogador
+app.post('/api/players', (req, res) => {
+    try {
+        const { name } = req.body;
+        if (!name || name.trim() === '') {
+            return res.status(400).json({ error: 'Nome do jogador é obrigatório' });
+        }
+        const newPlayer = store.addPlayer(name);
+        res.status(201).json(newPlayer);
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
 // Toggle confirmação de jogador
 app.post('/api/players/:id/toggle', (req, res) => {
     try {
@@ -30,6 +44,23 @@ app.post('/api/players/:id/toggle', (req, res) => {
             return res.status(404).json({ error: 'Jogador não encontrado' });
         }
         res.json(player);
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+// Deletar jogador
+app.delete('/api/players/:id', (req, res) => {
+    try {
+        const { authCode } = req.body;
+        if (authCode !== store.tournament.authCode) {
+            return res.status(401).json({ error: 'Código de autorização inválido' });
+        }
+        const player = store.deletePlayer(parseInt(req.params.id));
+        if (!player) {
+            return res.status(404).json({ error: 'Jogador não encontrado' });
+        }
+        res.json({ message: 'Jogador deletado com sucesso', player });
     } catch (error) {
         res.status(400).json({ error: error.message });
     }

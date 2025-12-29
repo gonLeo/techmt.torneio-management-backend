@@ -1,19 +1,8 @@
 // Armazenamento em memória para o torneio
 class InMemoryStore {
     constructor() {
-        this.players = [
-            { id: 1, name: 'Wéliton Barreto', confirmed: false, goals: 0, wins: 0, earnings: 0 },
-            { id: 2, name: 'James', confirmed: false, goals: 0, wins: 0, earnings: 0 },
-            { id: 3, name: 'Lucas', confirmed: false, goals: 0, wins: 0, earnings: 0 },
-            { id: 4, name: 'Rodrigo', confirmed: false, goals: 0, wins: 0, earnings: 0 },
-            { id: 5, name: 'Thiago Luiz', confirmed: false, goals: 0, wins: 0, earnings: 0 },
-            { id: 6, name: 'Magaywer', confirmed: false, goals: 0, wins: 0, earnings: 0 },
-            { id: 7, name: 'Guilherme', confirmed: false, goals: 0, wins: 0, earnings: 0 },
-            { id: 8, name: 'Pedro Zenere', confirmed: false, goals: 0, wins: 0, earnings: 0 },
-            { id: 9, name: 'Arthur de Souza', confirmed: false, goals: 0, wins: 0, earnings: 0 },
-            { id: 10, name: 'Diego Batista', confirmed: false, goals: 0, wins: 0, earnings: 0 },
-            { id: 11, name: 'Leonardo', confirmed: false, goals: 0, wins: 0, earnings: 0 }
-        ];
+        this.players = [];
+        this.nextPlayerId = 1;
         
         this.tournament = {
             status: 'pre-tournament', // 'pre-tournament', 'in-progress', 'finished'
@@ -32,6 +21,29 @@ class InMemoryStore {
     // Métodos para jogadores
     getPlayers() {
         return this.players;
+    }
+
+    addPlayer(name) {
+        const newPlayer = {
+            id: this.nextPlayerId++,
+            name: name.trim(),
+            confirmed: true, // Novo jogador vem confirmado por padrão
+            goals: 0,
+            wins: 0,
+            earnings: 0
+        };
+        this.players.push(newPlayer);
+        return newPlayer;
+    }
+
+    deletePlayer(playerId) {
+        const index = this.players.findIndex(p => p.id === playerId);
+        if (index !== -1) {
+            const deletedPlayer = this.players[index];
+            this.players.splice(index, 1);
+            return deletedPlayer;
+        }
+        return null;
     }
 
     togglePlayerConfirmation(playerId) {
